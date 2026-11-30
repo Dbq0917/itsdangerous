@@ -1,4 +1,5 @@
 import hashlib
+import json
 import pickle
 from functools import partial
 from io import BytesIO
@@ -15,6 +16,7 @@ from itsdangerous.exc import BadSignature
 from itsdangerous.serializer import Serializer
 from itsdangerous.signer import _lazy_sha1
 from itsdangerous.signer import Signer
+from itsdangerous.url_safe import URLSafeSerializer
 
 
 @overload
@@ -194,3 +196,69 @@ def test_digests():
         "[42].MKCz_0nXQqv7wKpfHZcRtJRmpT2T5uvs9YQsJEhJimqxc"
         "9bCLxG31QzS5uC8OVBI1i6jyOLAFNoKaF5ckO9L5Q"
     )
+
+
+@pytest.mark.parametrize(
+    "serializer_factory",
+    (
+        partial(Serializer, secret_key="secret-key"),
+        partial(Serializer, secret_key="secret-key", serializer=pickle),
+        partial(URLSafeSerializer, secret_key="secret-key"),
+    ),
+)
+def test_canonical_dict_order(serializer_factory):
+    serializer = serializer_factory()
+    first = {"b": 2, "a": {"d": 4, "c": [{"f": 6, "e": 5}]}}
+    second = {"a": {"c": [{"e": 5, "f": 6}], "d": 4}, "b": 2}
+
+    assert serializer.dumps(first) == serializer.dumps(second)
+    assert serializer.loads(serializer.dumps(first)) == first
+
+
+def test_canonical_payload_variants():
+    class TextSerializer:
+        @staticmethod
+        def dumps(obj, **kwargs):
+            return obj
+
+        @staticmethod
+        def loads(payload):
+            return payload
+
+    serializer = Serializer("secret-key", serializer=TextSerializer)
+    expected = b'{"a":"\xc3\xa9","b":2.0,"c":[1,2]}'
+
+    payload = '{"b": 2.00, "a": "\\u00e9", "c": [1, 2]}'
+    assert serializer.dump_payload(payload) == expected
+    assert serializer.dump_payload('{"a": "é", "c": [1,2], "b": 2e0}') == expected
+    assert serializer.dump_payload(expected) == expected
+
+
+def test_canonical_payload_bytes_and_str_serializer():
+    class StrSerializer:
+        @staticmethod
+        def dumps(obj, **kwargs):
+            return json.dumps(obj)
+
+        @staticmethod
+        def loads(payload):
+            return json.loads(payload)
+
+    class BytesSerializer(StrSerializer):
+        @staticmethod
+        def dumps(obj, **kwargs):
+            return json.dumps(obj).encode("utf-8")
+
+    value = {"b": 2, "a": 1}
+    str_serializer = Serializer("secret-key", serializer=StrSerializer)
+    bytes_serializer = Serializer("secret-key", serializer=BytesSerializer)
+
+    assert str_serializer.dump_payload(value) == bytes_serializer.dump_payload(value)
+
+
+def test_loads_does_not_reserialize_payload():
+    serializer = Serializer("secret-key")
+    payload = b'{"b": 2, "a": {"d": 4, "c": 3}}'
+    signed = serializer.make_signer().sign(payload)
+
+    assert serializer.loads(signed) == {"b": 2, "a": {"d": 4, "c": 3}}

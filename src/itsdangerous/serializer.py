@@ -4,6 +4,7 @@ import collections.abc as cabc
 import json
 import typing as t
 
+from ._json import canonicalize_json
 from .encoding import want_bytes
 from .exc import BadPayload
 from .exc import BadSignature
@@ -35,6 +36,47 @@ def is_text_serializer(
 ) -> te.TypeGuard[_PDataSerializer[str]]:
     """Checks whether a serializer generates text or binary."""
     return isinstance(serializer.dumps({}), str)
+
+
+def _canonicalize_object(obj: t.Any, memo: dict[int, t.Any] | None = None) -> t.Any:
+    """Sort dict keys at every level before passing data to a serializer."""
+    if memo is None:
+        memo = {}
+
+    if isinstance(obj, dict):
+        if id(obj) in memo:
+            return memo[id(obj)]
+
+        result: dict[t.Any, t.Any] = {}
+        memo[id(obj)] = result
+        items = list(obj.items())
+
+        try:
+            items.sort(key=lambda item: item[0])
+        except TypeError:
+            items.sort(key=lambda item: (type(item[0]).__name__, repr(item[0])))
+
+        for key, value in items:
+            result[key] = _canonicalize_object(value, memo)
+
+        return result
+
+    if isinstance(obj, list):
+        if id(obj) in memo:
+            return memo[id(obj)]
+
+        result_list: list[t.Any] = []
+        memo[id(obj)] = result_list
+
+        for value in obj:
+            result_list.append(_canonicalize_object(value, memo))
+
+        return result_list
+
+    if isinstance(obj, tuple):
+        return tuple(_canonicalize_object(value, memo) for value in obj)
+
+    return obj
 
 
 class Serializer(t.Generic[_TSerialized]):
@@ -271,9 +313,12 @@ class Serializer(t.Generic[_TSerialized]):
     def dump_payload(self, obj: t.Any) -> bytes:
         """Dumps the encoded object. The return value is always bytes.
         If the internal serializer returns text, the value will be
-        encoded as UTF-8.
+        encoded as UTF-8. JSON payloads are normalized to a canonical
+        byte representation before signing.
         """
-        return want_bytes(self.serializer.dumps(obj, **self.serializer_kwargs))
+        obj = _canonicalize_object(obj)
+        payload = self.serializer.dumps(obj, **self.serializer_kwargs)
+        return canonicalize_json(payload)
 
     def make_signer(self, salt: str | bytes | None = None) -> Signer:
         """Creates a new instance of the signer to be used. The default

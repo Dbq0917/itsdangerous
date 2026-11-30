@@ -27,6 +27,12 @@ the data.
 
 By default, data is serialized to JSON with the built-in :mod:`json`
 module. This internal serializer can be changed by subclassing.
+JSON payloads are normalized before signing: keys are sorted at every
+level, and number, Unicode, separator, and text encoding differences
+are made consistent. This means the same data produces the same token
+regardless of dict insertion order or the serializer's formatting
+options. Signature verification uses the payload bytes from the token
+directly and does not serialize the data again.
 
 To record and validate the age of the signature, see :doc:`/timed`.
 To serialize to a format that is safe to use in URLs, see

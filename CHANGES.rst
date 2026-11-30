@@ -5,6 +5,10 @@ Unreleased
 
 -   Drop support for Python 3.8 and 3.9.
 -   Remove previously deprecated code.
+-   JSON payloads are normalized to canonical bytes before signing. Dict keys are
+    sorted at every level, and number, Unicode, separator, and text/bytes
+    formatting are made consistent, so equivalent data produces the same token
+    with any serializer. Existing non-canonical tokens still validate.
 
 
 Version 2.2.0
