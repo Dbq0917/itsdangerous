@@ -5,6 +5,12 @@ Unreleased
 
 -   Drop support for Python 3.8 and 3.9.
 -   Remove previously deprecated code.
+-   Signature verification compares the complete base64 signature segment
+    against the signature computed for the value, character for character.
+    Appending extra characters to a signature -- including invisible
+    Unicode characters that lenient base64 decoding discarded -- is now
+    rejected as a bad signature. Tokens issued by previous releases and
+    tokens signed with older keys during key rotation still verify.
 
 
 Version 2.2.0

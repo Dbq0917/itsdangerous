@@ -6,7 +6,6 @@ import hmac
 import typing as t
 
 from .encoding import _base64_alphabet
-from .encoding import base64_decode
 from .encoding import base64_encode
 from .encoding import want_bytes
 from .exc import BadSignature
@@ -225,18 +224,29 @@ class Signer:
         return value + self.sep + self.get_signature(value)
 
     def verify_signature(self, value: str | bytes, sig: str | bytes) -> bool:
-        """Verifies the signature for the given value."""
-        try:
-            sig = base64_decode(sig)
-        except Exception:
-            return False
+        """Verifies the signature for the given value.
 
+        ``sig`` is the complete base64-encoded signature segment appended
+        by :meth:`sign`. The whole segment must match the signature
+        computed for ``value`` with one of the configured keys, compared
+        character for character. The encoded segments are compared
+        directly rather than decoded first, so any extra or missing
+        character in the segment -- including invisible Unicode
+        characters that a lenient base64 decode would discard -- causes
+        the signature to be rejected.
+        """
         value = want_bytes(value)
+
+        try:
+            sig = want_bytes(sig)
+        except UnicodeEncodeError:
+            return False
 
         for secret_key in reversed(self.secret_keys):
             key = self.derive_key(secret_key)
+            expected_sig = base64_encode(self.algorithm.get_signature(key, value))
 
-            if self.algorithm.verify_signature(key, value, sig):
+            if hmac.compare_digest(sig, expected_sig):
                 return True
 
         return False
