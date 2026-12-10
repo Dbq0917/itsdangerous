@@ -35,6 +35,9 @@ unsigning will raise a :exc:`~itsdangerous.exc.BadSignature` exception:
       ...
     BadSignature: Signature does not match
 
+Malformed base64 in the signature segment raises ``BadSignature`` with a
+different message than a validly encoded but non-matching signature.
+
 To record and validate the age of a signature, see :doc:`/timed`.
 
 .. autoclass:: Signer

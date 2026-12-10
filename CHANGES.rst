@@ -5,6 +5,17 @@ Unreleased
 
 -   Drop support for Python 3.8 and 3.9.
 -   Remove previously deprecated code.
+-   URL safe serializers no longer prefix compressed payloads with ``.``.
+    The signer separator is also ``.``, which made the first token segment
+    empty for larger payloads. Compression is detected from the payload
+    itself, and tokens with the old leading ``.`` marker are still accepted.
+-   Timestamped tokens use sub-second precision when needed, so expiration
+    is consistent at the ``max_age`` boundary. Timestamps up to one second
+    in the future are accepted for clock skew, and tokens older than 30
+    days are always rejected.
+-   Signature verification reports distinct errors for malformed base64
+    signatures and signatures that do not match. The signing and
+    verification call sequence is unchanged.
 
 
 Version 2.2.0

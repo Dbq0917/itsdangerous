@@ -13,9 +13,15 @@ from .timed import TimedSerializer
 
 
 class URLSafeSerializerMixin(Serializer[str]):
-    """Mixed in with a regular serializer it will attempt to zlib
-    compress the string to make it shorter if necessary. It will also
-    base64 encode the string so that it can safely be placed in a URL.
+    """Mixed in with a regular serializer it will base64 encode the
+    string so that it can safely be placed in a URL. If compression
+    makes the payload shorter it is compressed first. Compression is
+    detected from the payload itself rather than with a marker that is
+    the same as the signer separator, so a token never starts with an
+    empty segment.
+
+    Compressed tokens produced by older versions, which used a leading
+    ``.``, are still accepted.
     """
 
     default_serializer: _PDataSerializer[str] = _CompactJSON
@@ -34,7 +40,7 @@ class URLSafeSerializerMixin(Serializer[str]):
             decompress = True
 
         try:
-            json = base64_decode(payload)
+            data = base64_decode(payload)
         except Exception as e:
             raise BadPayload(
                 "Could not base64 decode the payload because of an exception",
@@ -43,30 +49,29 @@ class URLSafeSerializerMixin(Serializer[str]):
 
         if decompress:
             try:
-                json = zlib.decompress(json)
+                data = zlib.decompress(data)
             except Exception as e:
                 raise BadPayload(
                     "Could not zlib decompress the payload before decoding the payload",
                     original_error=e,
                 ) from e
+        elif data.startswith(b"\x78"):
+            # Also accept a compressed payload without the legacy marker.
+            try:
+                data = zlib.decompress(data)
+            except Exception:
+                pass
 
-        return super().load_payload(json, *args, **kwargs)
+        return super().load_payload(data, *args, **kwargs)
 
     def dump_payload(self, obj: t.Any) -> bytes:
         json = super().dump_payload(obj)
-        is_compressed = False
         compressed = zlib.compress(json)
 
         if len(compressed) < (len(json) - 1):
             json = compressed
-            is_compressed = True
 
-        base64d = base64_encode(json)
-
-        if is_compressed:
-            base64d = b"." + base64d
-
-        return base64d
+        return base64_encode(json)
 
 
 class URLSafeSerializer(URLSafeSerializerMixin, Serializer[str]):

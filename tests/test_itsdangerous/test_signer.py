@@ -50,6 +50,16 @@ class TestSigner:
 
         assert exc_info.value.payload == b"b"
 
+    def test_signature_errors_are_distinct(self, signer):
+        signed = signer.sign("value")
+        value = signed.rsplit(b".", 1)[0]
+
+        with pytest.raises(BadSignature, match="base64"):
+            signer.unsign(value + b".!!!!")
+
+        with pytest.raises(BadSignature, match="does not match"):
+            signer.unsign(signed[:-1])
+
     def test_changed_value(self, signer):
         signed = signer.sign("my string")
         signed = signed.replace(b"my", b"other", 1)

@@ -3,6 +3,7 @@ from __future__ import annotations
 import collections.abc as cabc
 import hashlib
 import hmac
+import logging
 import typing as t
 
 from .encoding import _base64_alphabet
@@ -10,6 +11,8 @@ from .encoding import base64_decode
 from .encoding import base64_encode
 from .encoding import want_bytes
 from .exc import BadSignature
+
+_logger = logging.getLogger(__name__)
 
 
 class SigningAlgorithm:
@@ -171,6 +174,7 @@ class Signer:
             algorithm = HMACAlgorithm(self.digest_method)
 
         self.algorithm: SigningAlgorithm = algorithm
+        self._last_verify_error: str | None = None
 
     @property
     def secret_key(self) -> bytes:
@@ -226,9 +230,23 @@ class Signer:
 
     def verify_signature(self, value: str | bytes, sig: str | bytes) -> bool:
         """Verifies the signature for the given value."""
+        self._last_verify_error = None
+        raw_sig = want_bytes(sig)
+
         try:
-            sig = base64_decode(sig)
+            sig = base64_decode(raw_sig)
         except Exception:
+            self._last_verify_error = "Signature is not valid base64-encoded data"
+            _logger.warning(
+                "Signature verification failed: %s", self._last_verify_error
+            )
+            return False
+
+        if any(c not in _base64_alphabet for c in raw_sig):
+            self._last_verify_error = "Signature is not valid base64-encoded data"
+            _logger.warning(
+                "Signature verification failed: %s", self._last_verify_error
+            )
             return False
 
         value = want_bytes(value)
@@ -239,6 +257,8 @@ class Signer:
             if self.algorithm.verify_signature(key, value, sig):
                 return True
 
+        self._last_verify_error = f"Signature {sig!r} does not match"
+        _logger.warning("Signature verification failed: %s", self._last_verify_error)
         return False
 
     def unsign(self, signed_value: str | bytes) -> bytes:
@@ -246,14 +266,21 @@ class Signer:
         signed_value = want_bytes(signed_value)
 
         if self.sep not in signed_value:
-            raise BadSignature(f"No {self.sep!r} found in value")
+            error = f"No {self.sep!r} found in value"
+            _logger.warning("Signature verification failed: %s", error)
+            raise BadSignature(error)
 
         value, sig = signed_value.rsplit(self.sep, 1)
+
+        self._last_verify_error = None
 
         if self.verify_signature(value, sig):
             return value
 
-        raise BadSignature(f"Signature {sig!r} does not match", payload=value)
+        raise BadSignature(
+            self._last_verify_error or f"Signature {sig!r} does not match",
+            payload=value,
+        )
 
     def validate(self, signed_value: str | bytes) -> bool:
         """Only validates the given signed value. Returns ``True`` if

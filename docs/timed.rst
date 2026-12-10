@@ -21,6 +21,14 @@ than a given age.
       ...
     itsdangerous.exc.SignatureExpired: Signature age 15 > 5 seconds
 
+Timestamped tokens are always rejected after 30 days, even if
+``max_age`` is not given or is larger. Timestamps up to one second in
+the future are accepted to account for clock skew between hosts.
+
+When the timestamp has sub-second precision it is encoded together with
+the signed value, so expiration does not depend on which fraction of a
+second the token was issued in.
+
 .. autoclass:: TimestampSigner
     :members:
 

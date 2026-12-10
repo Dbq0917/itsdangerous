@@ -16,6 +16,11 @@ this, ItsDangerous also provides URL safe serializers:
     s.loads("WzEsMiwzLDRd.wSPHqC0gR7VUqivlSukJ0IeTDgo")
     [1, 2, 3, 4]
 
+Payloads that benefit from compression are compressed, but no marker is
+inserted before the base64 payload. This keeps every token segment
+non-empty even though the signer separator is ``.``. Older tokens that
+start with a ``.`` compression marker are still loaded.
+
 .. autoclass:: URLSafeSerializer
 
 .. autoclass:: URLSafeTimedSerializer

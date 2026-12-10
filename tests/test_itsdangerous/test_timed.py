@@ -26,6 +26,77 @@ class FreezeMixin:
             yield ft
 
 
+def test_max_age_boundary_is_precise():
+    signer = TimestampSigner("secret-key")
+    sign_time = datetime(2011, 6, 24, 0, 9, 5, 100000, tzinfo=timezone.utc)
+
+    with freeze_time(sign_time):
+        signed = signer.sign("value")
+
+    with freeze_time(sign_time + timedelta(seconds=60)):
+        assert signer.unsign(signed, max_age=60) == b"value"
+
+    with freeze_time(sign_time + timedelta(seconds=60, microseconds=1)):
+        with pytest.raises(SignatureExpired):
+            signer.unsign(signed, max_age=60)
+
+
+def test_fractional_signature_time_has_consistent_age():
+    signer = TimestampSigner("secret-key")
+    base = datetime(2011, 6, 24, 0, 9, 5, tzinfo=timezone.utc)
+
+    with freeze_time(base + timedelta(microseconds=100000)):
+        early = signer.sign("early")
+
+    with freeze_time(base + timedelta(microseconds=900000)):
+        late = signer.sign("late")
+
+    with freeze_time(base + timedelta(seconds=60, microseconds=600000)):
+        with pytest.raises(SignatureExpired):
+            signer.unsign(early, max_age=60)
+
+    with freeze_time(base + timedelta(seconds=61, microseconds=400000)):
+        with pytest.raises(SignatureExpired):
+            signer.unsign(late, max_age=60)
+
+
+def test_small_future_clock_skew_is_accepted():
+    class FastSigner(TimestampSigner):
+        def get_timestamp(self):
+            return super().get_timestamp() + 1
+
+    signing_signer = FastSigner("secret-key")
+    verifying_signer = TimestampSigner("secret-key")
+    now = datetime(2011, 6, 24, 0, 9, 5, tzinfo=timezone.utc)
+
+    with freeze_time(now):
+        signed = signing_signer.sign("value")
+        assert verifying_signer.unsign(signed, max_age=60) == b"value"
+
+    with freeze_time(now - timedelta(seconds=2)):
+        with pytest.raises(SignatureExpired):
+            verifying_signer.unsign(signed, max_age=60)
+
+
+def test_tokens_older_than_30_days_are_always_rejected():
+    signer = TimestampSigner("secret-key")
+    now = datetime(2011, 6, 24, 0, 9, 5, tzinfo=timezone.utc)
+
+    with freeze_time(now):
+        signed = signer.sign("value")
+
+    with freeze_time(now + timedelta(days=29)):
+        assert signer.unsign(signed) == b"value"
+
+    with freeze_time(now + timedelta(days=30, seconds=1)):
+        with pytest.raises(SignatureExpired):
+            signer.unsign(signed)
+
+    with freeze_time(now + timedelta(days=40)):
+        with pytest.raises(SignatureExpired):
+            signer.unsign(signed, max_age=60 * 24 * 60 * 60)
+
+
 class TestTimestampSigner(FreezeMixin, TestSigner):
     @pytest.fixture()
     def signer_factory(self):
